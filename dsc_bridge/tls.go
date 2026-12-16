@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -23,11 +24,11 @@ func EnsureTLSCert(cfg *Config) (tls.Certificate, string, error) {
 	// Try loading existing cert
 	if fileExists(cfg.TLSCertPath) && fileExists(cfg.TLSKeyPath) {
 		cert, err := tls.LoadX509KeyPair(cfg.TLSCertPath, cfg.TLSKeyPath)
-		if err == nil {
+		if err == nil && !needsRenewal(cert.Certificate[0]) {
 			fp := certFingerprint(cert.Certificate[0])
 			return cert, fp, nil
 		}
-		// If loading fails, regenerate
+		// If loading fails or the cert needs renewal, regenerate
 	}
 
 	// Generate new self-signed certificate
@@ -58,7 +59,7 @@ func generateSelfSignedCert(certPath, keyPath string) (tls.Certificate, error) {
 			Organization: []string{"DSC Bridge Agent"},
 		},
 		NotBefore:             time.Now(),
-		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour), // 10 years
+		NotAfter:              time.Now().Add(certLifetime(runtime.GOOS)),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
@@ -92,6 +93,29 @@ func generateSelfSignedCert(certPath, keyPath string) (tls.Certificate, error) {
 	pem.Encode(keyFile, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
 	return tls.LoadX509KeyPair(certPath, keyPath)
+}
+
+// appleMaxCertLifetime is the longest validity macOS accepts for a TLS server cert.
+const appleMaxCertLifetime = 825 * 24 * time.Hour
+
+func certLifetime(goos string) time.Duration {
+	if goos == "darwin" {
+		return appleMaxCertLifetime - 24*time.Hour
+	}
+	return 10 * 365 * 24 * time.Hour
+}
+
+// needsRenewal is true on macOS for certs that are too long-lived or expire soon.
+func needsRenewal(der []byte) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return true
+	}
+	return cert.NotAfter.Sub(cert.NotBefore) > appleMaxCertLifetime ||
+		time.Until(cert.NotAfter) < 30*24*time.Hour
 }
 
 // certFingerprint returns the SHA-256 hex fingerprint of a DER-encoded certificate.

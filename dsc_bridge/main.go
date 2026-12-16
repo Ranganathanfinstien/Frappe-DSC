@@ -4,9 +4,7 @@ import (
 	"flag"
 	"log"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 
 	"fyne.io/systray"
 )
@@ -59,8 +57,12 @@ func main() {
 
 	// Best-effort: make sure this user's browsers trust the bridge cert. On
 	// Linux this idempotently seeds the per-user NSS DBs (Chrome/Firefox) that a
-	// root package install can't reach. No-op on Windows/macOS.
+	// root package install can't reach. On macOS it adds the cert to the login
+	// keychain. No-op on Windows.
 	EnsureUserTrust()
+
+	// May replace this process; must run before the port is bound.
+	relaunchForIntelDrivers(cfg.PKCS11Libs)
 
 	// Load keystore (paired sites)
 	ks, err := NewKeystore(cfg.PairedSites)
@@ -79,16 +81,8 @@ func main() {
 		}
 	}()
 
-	// Start system tray icon
-	go systray.Run(onTrayReady(agentFP), onTrayExit)
-
-	// Wait for shutdown signal
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	<-sigCh
-
-	log.Println("Shutting down dsc-bridge...")
-	systray.Quit()
+	// Show the tray icon and wait for shutdown
+	runUntilSignal(onTrayReady(agentFP), onTrayExit)
 }
 
 func onTrayReady(agentFP string) func() {

@@ -28,6 +28,7 @@ machine** (a guided one-time install).
    - `https://<your-site>/assets/e_sign/downloads/dsc-bridge-1.0.0-windows.zip`
    - `https://<your-site>/assets/e_sign/downloads/dsc-bridge_1.0.0_amd64.deb`
    - `https://<your-site>/assets/e_sign/downloads/dsc-bridge-1.0.0-linux-amd64.tar.gz`
+   - `https://<your-site>/assets/e_sign/downloads/dsc-bridge-1.0.0.pkg`
 
 That's the whole server side. The port/PIN fixes now apply to **every** user
 automatically — they don't install anything for those.
@@ -58,6 +59,22 @@ once. The app makes this self-service:
 2. Install the token's PKCS#11 driver from the CA (e.g. Hypersecu `libcastle.so`).
 3. Plug in the token → click **Sign with DSC** → enter PIN once per session.
 
+### macOS signer (macOS 12 or later, Intel or Apple Silicon)
+1. Download `dsc-bridge-1.0.0.pkg` and open it.
+2. The package is not notarized, so macOS blocks it the first time. Open
+   **System Settings → Privacy & Security**, click **Open Anyway**, then run it again.
+3. When the bridge starts, macOS asks for your password to trust its localhost
+   certificate. Approve it, otherwise the browser cannot reach the bridge.
+4. Install your CA's **macOS** token driver (PKCS#11), then restart the Mac so the
+   bridge loads it.
+5. Plug in the token → click **Sign with DSC** → enter PIN once per session.
+
+If the driver is Intel-only and the Mac has Apple Silicon, install Rosetta
+(`softwareupdate --install-rosetta`); the bridge then restarts itself under Rosetta.
+
+To uninstall:
+`sudo "/Applications/DSC Bridge.app/Contents/Resources/uninstall.sh"`
+
 After the one-time install the bridge **auto-starts on every login** — signers
 never start it by hand.
 
@@ -76,6 +93,8 @@ never start it by hand.
 - **Remove the Windows SmartScreen warning:** buy a code-signing certificate
   (EV/OV) and sign `dsc-bridge.exe`. This is the only way to remove the warning
   — an MSI does not remove it.
+- **Remove the macOS Gatekeeper warning:** sign the app and package with an
+  Apple Developer ID and notarize the `.pkg`.
 - **Proper Windows MSI:** add a WiX/go-msi step to the GitHub Actions CI
   (`build-bridge.yml`) — it builds on a cloud Windows runner (no PC needed). The
   ZIP + install.bat already do the same automation, so this is cosmetic.

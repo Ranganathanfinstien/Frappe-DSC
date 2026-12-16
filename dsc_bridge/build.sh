@@ -15,6 +15,7 @@
 #   ./build.sh darwin-amd64     # Build for macOS Intel (must run on a Mac)
 #   ./build.sh darwin-arm64     # Build for macOS Apple Silicon (must run on a Mac)
 #   ./build.sh darwin-universal # Build a universal Mac binary (must run on a Mac)
+#   ./build.sh darwin-pkg       # Build the macOS .pkg installer (must run on a Mac)
 #   ./build.sh all              # Build everything possible on the current host
 #   ./build.sh msi              # Build Windows MSI (requires go-msi + WiX)
 #
@@ -80,7 +81,7 @@ build_darwin_amd64() {
     echo "Building $APP_NAME v$VERSION for darwin/amd64..."
     go mod tidy
     GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 \
-        go build -ldflags "-s -w" -o "$BUILD_DIR/$APP_NAME-darwin-amd64" .
+        go build -trimpath -ldflags "-s -w" -o "$BUILD_DIR/$APP_NAME-darwin-amd64" .
     echo "Built: $BUILD_DIR/$APP_NAME-darwin-amd64"
 }
 
@@ -93,7 +94,7 @@ build_darwin_arm64() {
     echo "Building $APP_NAME v$VERSION for darwin/arm64..."
     go mod tidy
     GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-        go build -ldflags "-s -w" -o "$BUILD_DIR/$APP_NAME-darwin-arm64" .
+        go build -trimpath -ldflags "-s -w" -o "$BUILD_DIR/$APP_NAME-darwin-arm64" .
     echo "Built: $BUILD_DIR/$APP_NAME-darwin-arm64"
 }
 
@@ -138,35 +139,33 @@ build_darwin_pkg() {
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSUIElement</key><true/>
-    <key>LSMinimumSystemVersion</key><string>10.15</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
 </dict>
 </plist>
 EOF
 
+    mkdir -p "$APP/Contents/Resources"
+    install -m 0755 macos-package/uninstall.sh "$APP/Contents/Resources/uninstall.sh"
+    # Ad-hoc signature over the whole bundle; a partly signed bundle is
+    # reported as "damaged" on Apple Silicon.
+    codesign --force --sign - "$APP"
+
     SCRIPTS="$BUILD_DIR/macos-pkg-scripts"
     rm -rf "$SCRIPTS"
     mkdir -p "$SCRIPTS"
-    cat > "$SCRIPTS/postinstall" <<'EOF'
-#!/bin/bash
-set -e
-"/Applications/DSC Bridge.app/Contents/MacOS/dsc-bridge" --post-install
-exit 0
-EOF
-    chmod +x "$SCRIPTS/postinstall"
+    install -m 0755 macos-package/postinstall "$SCRIPTS/postinstall"
 
-    cat > "$SCRIPTS/preremove" <<'EOF'
-#!/bin/bash
-"/Applications/DSC Bridge.app/Contents/MacOS/dsc-bridge" --pre-uninstall || true
-pkill -f "DSC Bridge.app/Contents/MacOS/dsc-bridge" || true
-exit 0
-EOF
-    chmod +x "$SCRIPTS/preremove"
+    # Stop the installer "relocating" the app onto another copy found on disk.
+    COMPONENTS="$BUILD_DIR/macos-pkg-components.plist"
+    pkgbuild --analyze --root "$STAGE" "$COMPONENTS"
+    /usr/libexec/PlistBuddy -c "Add :0:BundleIsRelocatable bool false" "$COMPONENTS"
 
     PKG="$BUILD_DIR/$APP_NAME-$VERSION.pkg"
     pkgbuild \
         --identifier com.esign.dsc-bridge \
         --version "$VERSION" \
         --root "$STAGE" \
+        --component-plist "$COMPONENTS" \
         --scripts "$SCRIPTS" \
         --install-location / \
         "$PKG"

@@ -68,7 +68,7 @@ do.
 - **`e_sign/`** — the Frappe app (Python + JS): doctypes, signing engine, rules
   engine, APIs, reports.
 - **`dsc_bridge/`** — the desktop bridge agent (Go), talks PKCS#11 to the DSC token
-  and exposes a localhost HTTPS endpoint. Builds for Windows and macOS.
+  and exposes a localhost HTTPS endpoint. Builds for Windows, macOS and Linux.
 
 ## Requirements
 
@@ -77,7 +77,7 @@ do.
 - Python packages (installed automatically): `pyhanko[image-support]`, `asn1crypto`
 - A PKCS#11-compatible DSC USB token + its vendor driver, on each signer's machine
 - The **bridge agent** installed on each signer's machine (Windows)
-- Currently, our application supports Windows only. Support for macOS and Linux will be added in future releases.
+- Installers are available for Windows, macOS and Linux. The macOS package is not yet notarized.
 
 ## Installation
 

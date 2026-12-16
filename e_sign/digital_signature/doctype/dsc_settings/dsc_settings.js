@@ -13,6 +13,7 @@ frappe.ui.form.on("DSC Settings", {
 			{ label: __("Windows (32-bit — Hypersecu/HYP2003)"), file: "dsc-bridge-1.0.0-windows-x86.zip" },
 			{ label: __("Linux (Ubuntu/Debian .deb)"), file: "dsc-bridge_1.0.0_amd64.deb" },
 			{ label: __("Linux (other, .tar.gz)"), file: "dsc-bridge-1.0.0-linux-amd64.tar.gz" },
+			{ label: __("macOS (Intel and Apple Silicon)"), file: "dsc-bridge-1.0.0.pkg" },
 		];
 
 		installers.forEach((it) => {

@@ -133,6 +133,15 @@ func DefaultPKCS11Paths() []string {
 			"/opt/homebrew/lib/opensc-pkcs11.so",
 			// --- SafeNet eToken ---
 			"/Library/Frameworks/eToken.framework/Versions/A/libeTPkcs11.dylib",
+			// --- Feitian ePass2003 / Hypersecu (Castle) ---
+			"/usr/local/lib/libcastle.1.0.0.dylib",
+			"/usr/local/lib/libcastle_v2.1.0.0.dylib",
+			// --- WatchData ProxKey ---
+			"/usr/local/lib/wdProxKeyUsbKeyTool/libwdpkcs_Proxkey.dylib",
+			// --- SafeNet eToken (SafeNet Authentication Client) ---
+			"/usr/local/lib/libeTPkcs11.dylib",
+			// --- mToken CryptoID ---
+			"/usr/local/lib/libcryptoid_pkcs11.dylib",
 			// --- Yubikey ---
 			"/usr/local/lib/libykcs11.dylib",
 			"/opt/homebrew/lib/libykcs11.dylib",

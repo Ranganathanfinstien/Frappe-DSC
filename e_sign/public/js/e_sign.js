@@ -225,7 +225,7 @@
 							<li>${__("Come back here and click <b>Sign with DSC</b> again.")}</li>
 						</ol>
 						<p class="text-muted"><small>${__(
-							"On Linux the .deb installs everything automatically. On Windows the token driver installs itself; on Linux install your token's driver once if prompted."
+							"On Windows the token driver installs itself; on macOS and Linux install your token's driver once. On macOS, if the installer is blocked, open System Settings > Privacy & Security and click Open Anyway, then enter your password when asked to trust the bridge certificate."
 						)}</small></p>
 					`,
 				},
