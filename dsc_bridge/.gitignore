@@ -9,3 +9,6 @@ build/*.deb
 build/*.tar.gz
 build/*.zip
 build/*.msi
+build/*.pkg
+build/dsc-bridge-darwin-*
+build/macos-pkg-components.plist

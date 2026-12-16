@@ -14,7 +14,8 @@ and the agent.
 ## What it is
 
 - Written in **Go**, source under `dsc_bridge/`.
-- Builds for **Windows** and **macOS** (`install_windows.go`, `install_darwin.go`).
+- Builds for **Windows**, **macOS** and **Linux** (`install_windows.go`,
+  `install_darwin.go`, `install_linux.go`).
 - Communicates with the token over **PKCS#11** (`pkcs11_handler.go`).
 - Serves a localhost HTTPS API (`server.go`, `tls.go`).
 
@@ -22,7 +23,8 @@ and the agent.
 
 1. Obtain the installer for the signer's operating system.
 2. Run it. On Windows an MSI is produced via the WiX packaging
-   (`wix.json`, `windows-package/`).
+   (`wix.json`, `windows-package/`). On macOS open the `.pkg`; see
+   [Production Rollout](production-rollout.md) for the first-run prompts.
 3. The agent starts in the background and listens on `https://127.0.0.1:<port>`
    (default port `4645`, configurable to match **DSC Settings → Agent listen port**).
 

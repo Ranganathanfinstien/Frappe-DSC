@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.22"
+          go-version-file: dsc_bridge/go.mod
       - run: |
           go mod tidy
           CGO_ENABLED=1 go build -ldflags "-s -w" -o build/dsc-bridge .
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.22"
+          go-version-file: dsc_bridge/go.mod
       - name: Install MinGW cross-compilers
         run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
       - name: Build (${{ matrix.arch }})
@@ -86,23 +86,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.22"
-      - name: Build darwin/amd64
-        run: |
-          go mod tidy
-          GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 \
-            go build -ldflags "-s -w" -o build/dsc-bridge-darwin-amd64 .
-      - name: Build darwin/arm64
-        run: |
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-            go build -ldflags "-s -w" -o build/dsc-bridge-darwin-arm64 .
-      - name: lipo into universal binary
-        run: |
-          lipo -create \
-            -output build/dsc-bridge-darwin-universal \
-            build/dsc-bridge-darwin-amd64 \
-            build/dsc-bridge-darwin-arm64
-          file build/dsc-bridge-darwin-universal
+          go-version-file: dsc_bridge/go.mod
+      - name: Build universal binary and .pkg installer
+        run: ./build.sh darwin-pkg
       - uses: actions/upload-artifact@v4
         with:
           name: dsc-bridge-macos
@@ -110,6 +96,7 @@ jobs:
             dsc_bridge/build/dsc-bridge-darwin-amd64
             dsc_bridge/build/dsc-bridge-darwin-arm64
             dsc_bridge/build/dsc-bridge-darwin-universal
+            dsc_bridge/build/dsc-bridge-*.pkg
 
   # ─── Release (only on tag push) ───────────────────────────────────────────
   release:
@@ -129,6 +116,7 @@ jobs:
           cp artifacts/dsc-bridge-macos/dsc-bridge-darwin-amd64    release/
           cp artifacts/dsc-bridge-macos/dsc-bridge-darwin-arm64    release/
           cp artifacts/dsc-bridge-macos/dsc-bridge-darwin-universal release/
+          cp artifacts/dsc-bridge-macos/dsc-bridge-*.pkg            release/
           ls -la release/
       - uses: softprops/action-gh-release@v2
         with:

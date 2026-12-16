@@ -25,7 +25,7 @@ The two sides are coupled through the wire protocol only: the bridge serves `htt
 
 ## dsc_bridge (Go)
 
-- Build/test via `dsc_bridge/build.sh` subcommands: `local`, `linux`, `linux-package`, `deb`, `windows`, `windows-x86`, `darwin-amd64|arm64|universal`, `all`, `msi`, `test`, `integration`.
+- Build/test via `dsc_bridge/build.sh` subcommands: `local`, `linux`, `linux-package`, `deb`, `windows`, `windows-x86`, `darwin-amd64|arm64|universal`, `darwin-pkg` (macOS installer; needs a Mac), `all`, `msi`, `test`, `integration`.
 - `go test ./...` covers unit tests; `./build.sh integration` runs SoftHSM2 integration tests (`-tags softhsm`) and needs `sudo apt install softhsm2 opensc` + `./test_setup.sh` first.
 - Windows binaries are cross-compiled from Linux with MinGW (`gcc-mingw-w64-*`), for both amd64 and 386 — a windows runner can't build the 386 CGO binary. See `.github/workflows/build-bridge.yml`.
 - `go.mod` declares `go 1.25.0` but the CI workflow pins `go-version: 1.22`. If CI fails with a Go-version error, bump the workflow.
@@ -33,7 +33,7 @@ The two sides are coupled through the wire protocol only: the bridge serves `htt
 
 ## Shipped installers — keep in sync with dsc_bridge
 
-`e_sign/public/downloads/` (and legacy `dsc_bridge/windows-package.zip`) hold prebuilt installers served to end users in-app (`.deb`, `.tar.gz`, Windows zips; all version `1.0.0`). When you change the bridge, rebuild these artifacts and bump the versions there and in `docs/production-rollout.md`, or in-app installs will ship stale binaries.
+`e_sign/public/downloads/` (and legacy `dsc_bridge/windows-package.zip`) hold prebuilt installers served to end users in-app (`.deb`, `.tar.gz`, Windows zips, macOS `.pkg`; all version `1.0.0`). When you change the bridge, rebuild these artifacts and bump the versions there and in `docs/production-rollout.md`, or in-app installs will ship stale binaries.
 
 ## Conventions
 

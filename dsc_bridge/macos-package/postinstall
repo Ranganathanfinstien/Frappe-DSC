@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs as root at the end of the .pkg install.
+set -e
+"/Applications/DSC Bridge.app/Contents/MacOS/dsc-bridge" --post-install
+exit 0

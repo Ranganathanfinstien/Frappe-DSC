@@ -2,146 +2,143 @@
 
 package main
 
-// Post-install / pre-uninstall hooks invoked by the macOS .pkg installer.
+// Post-install / pre-uninstall hooks invoked by the macOS .pkg installer and
+// uninstall.sh.
 //
-// Unlike Windows where we use a registry Run key + Service Control Manager
-// concepts, macOS expects:
-//   - Cert trust: stored in the login Keychain (or System Keychain when
-//     installed with admin privileges by the .pkg). We use `security` CLI.
-//   - Autostart: a LaunchAgent .plist under ~/Library/LaunchAgents loaded by
-//     `launchctl`. LaunchAgents run as the logged-in user (which is what we
-//     want — a tray app needs a user session), unlike LaunchDaemons which
-//     run as root with no GUI.
-//   - Firewall: macOS Application Firewall is off by default and is
-//     interactive — we do nothing here. If a user has it enabled they'll
-//     get a one-time "Allow incoming connections?" popup on first bind.
+//   - Autostart: a LaunchAgent. The .pkg runs as root, so it goes in
+//     /Library/LaunchAgents and applies to every user; a non-root run writes to
+//     ~/Library/LaunchAgents. LaunchAgents run in the user's GUI session, which
+//     the tray icon needs.
+//   - Cert trust: each user has their own cert, trusted in their login keychain
+//     by the agent on startup (EnsureUserTrust). The installer cannot do this:
+//     it runs as root and would generate and trust root's cert instead.
+//   - Firewall: the agent only listens on 127.0.0.1, nothing to do.
 
 import (
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
-const (
-	launchAgentLabel = "com.esign.dsc-bridge"
-)
+const launchAgentLabel = "com.esign.dsc-bridge"
 
 func PostInstall() error {
-	cfg, err := LoadConfig()
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-
-	// Generate the TLS cert now so we can install it to the user's Keychain.
-	// EnsureTLSCert is a no-op when both cert and key already exist.
-	if _, _, err := EnsureTLSCert(cfg); err != nil {
-		return fmt.Errorf("generate cert: %w", err)
-	}
-
-	if err := installCertToKeychain(cfg.TLSCertPath); err != nil {
-		log.Printf("keychain-trust: %v (browser will warn on first connection until trusted manually)", err)
-	}
-
 	exe, err := exeFullPath()
 	if err != nil {
 		return fmt.Errorf("resolve exe path: %w", err)
 	}
-
-	plistPath, err := writeLaunchAgent(exe)
+	path, err := writeLaunchAgent(exe)
 	if err != nil {
 		return fmt.Errorf("write LaunchAgent: %w", err)
 	}
-
-	if err := loadLaunchAgent(plistPath); err != nil {
-		log.Printf("launchctl load: %v (signer can start the bridge manually until next login)", err)
+	if uid, ok := guiUID(); ok {
+		// Stop any older copy first so an upgrade starts the new binary.
+		unloadLaunchAgent(uid)
+		if err := loadLaunchAgent(uid, path); err != nil {
+			log.Printf("launchctl: %v (the bridge will start at next login)", err)
+		}
 	}
-
 	log.Println("post-install: complete")
 	return nil
 }
 
 func PreUninstall() error {
-	plistPath, err := launchAgentPath()
-	if err == nil {
-		if err := unloadLaunchAgent(plistPath); err != nil {
-			log.Printf("launchctl unload: %v", err)
-		}
-		if rerr := os.Remove(plistPath); rerr != nil && !os.IsNotExist(rerr) {
-			log.Printf("plist-remove: %v", rerr)
+	if uid, ok := guiUID(); ok {
+		unloadLaunchAgent(uid)
+	}
+	path, err := launchAgentPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		log.Printf("plist-remove: %v", err)
+	}
+	// Trust and data are per-user; uninstall.sh also runs this as the user.
+	if os.Geteuid() != 0 {
+		if cfg, err := LoadConfig(); err == nil && fileExists(cfg.TLSCertPath) {
+			if out, err := exec.Command("security", "remove-trusted-cert", cfg.TLSCertPath).CombinedOutput(); err != nil {
+				log.Printf("keychain-remove: %v (%s)", err, strings.TrimSpace(string(out)))
+			}
 		}
 	}
-
-	cfg, cerr := LoadConfig()
-	if cerr == nil {
-		if err := removeCertFromKeychain(cfg.TLSCertPath); err != nil {
-			log.Printf("keychain-remove: %v", err)
-		}
-	}
-
 	log.Println("pre-uninstall: complete")
 	return nil
 }
 
-func installCertToKeychain(certPath string) error {
-	// `-d` would target the admin (System) keychain and requires root. The
-	// .pkg postinstall runs as root, so this puts the cert in the System
-	// keychain where every user on the Mac trusts it.
-	cmd := exec.Command("security",
-		"add-trusted-cert",
-		"-d",
-		"-r", "trustRoot",
-		"-k", "/Library/Keychains/System.keychain",
-		certPath,
-	)
-	out, err := cmd.CombinedOutput()
+// EnsureUserTrust trusts this user's bridge cert for TLS on localhost so Safari
+// and Chrome accept it. macOS asks the user to confirm with their password the
+// first time, so it runs in the background and never blocks the server.
+func EnsureUserTrust() {
+	cfg, err := LoadConfig()
 	if err != nil {
-		return fmt.Errorf("security add-trusted-cert: %w (output: %s)", err, strings.TrimSpace(string(out)))
+		return
 	}
-	return nil
+	if exec.Command("security", "verify-cert", "-c", cfg.TLSCertPath, "-p", "ssl", "-s", "localhost", "-L").Run() == nil {
+		return // already trusted
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	keychain := filepath.Join(home, "Library", "Keychains", "login.keychain-db")
+	if !fileExists(keychain) {
+		log.Printf("keychain-trust: %s not found, skipping", keychain)
+		return
+	}
+	go func() {
+		out, err := exec.Command("security", "add-trusted-cert",
+			"-r", "trustRoot", "-p", "ssl", "-k", keychain, cfg.TLSCertPath).CombinedOutput()
+		if err != nil {
+			log.Printf("keychain-trust: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+	}()
 }
 
-func removeCertFromKeychain(certPath string) error {
-	cmd := exec.Command("security", "delete-certificate", "-c", "dsc-bridge", "/Library/Keychains/System.keychain")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("security delete-certificate: %w (output: %s)", err, strings.TrimSpace(string(out)))
+// guiUID returns the uid of the user whose desktop session should run the agent.
+// Under the installer (root) that is the owner of the console.
+func guiUID() (int, bool) {
+	if uid := os.Getuid(); uid != 0 {
+		return uid, true
 	}
-	return nil
-}
-
-func launchAgentDir() (string, error) {
-	usr, err := user.Current()
+	info, err := os.Stat("/dev/console")
 	if err != nil {
-		return "", err
+		return 0, false
 	}
-	return filepath.Join(usr.HomeDir, "Library", "LaunchAgents"), nil
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid == 0 {
+		return 0, false // nobody logged in
+	}
+	return int(stat.Uid), true
 }
 
 func launchAgentPath() (string, error) {
-	dir, err := launchAgentDir()
-	if err != nil {
-		return "", err
+	dir := "/Library/LaunchAgents"
+	if os.Geteuid() != 0 {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, "Library", "LaunchAgents")
 	}
 	return filepath.Join(dir, launchAgentLabel+".plist"), nil
 }
 
 func writeLaunchAgent(exePath string) (string, error) {
-	dir, err := launchAgentDir()
+	path, err := launchAgentPath()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, launchAgentLabel+".plist")
 
-	// RunAtLoad → start on login. KeepAlive → restart if the agent ever
-	// crashes. StandardOutPath/ErrorPath → write logs so support can see
-	// startup failures without attaching to the process.
+	// RunAtLoad starts on login. KeepAlive restarts after a crash, but not after
+	// the user picks Quit (clean exit). The agent writes its own log file.
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -155,11 +152,12 @@ func writeLaunchAgent(exePath string) (string, error) {
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
-    <true/>
-    <key>StandardOutPath</key>
-    <string>/tmp/dsc-bridge.log</string>
-    <key>StandardErrorPath</key>
-    <string>/tmp/dsc-bridge.err.log</string>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
 </dict>
 </plist>
 `, launchAgentLabel, exePath)
@@ -170,32 +168,17 @@ func writeLaunchAgent(exePath string) (string, error) {
 	return path, nil
 }
 
-func loadLaunchAgent(plistPath string) error {
-	// `bootstrap gui/<uid>` is the modern replacement for `launchctl load`.
-	// We fall back to `load` for older macOS versions if bootstrap fails.
-	uid := os.Getuid()
-	if cmd := exec.Command("launchctl", "bootstrap", fmt.Sprintf("gui/%d", uid), plistPath); cmd.Run() == nil {
-		return nil
-	}
-	cmd := exec.Command("launchctl", "load", "-w", plistPath)
-	out, err := cmd.CombinedOutput()
+func loadLaunchAgent(uid int, plistPath string) error {
+	out, err := exec.Command("launchctl", "bootstrap", "gui/"+strconv.Itoa(uid), plistPath).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("launchctl load: %w (output: %s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("launchctl bootstrap: %w (output: %s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-func unloadLaunchAgent(plistPath string) error {
-	uid := os.Getuid()
-	if cmd := exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", uid, launchAgentLabel)); cmd.Run() == nil {
-		return nil
-	}
-	cmd := exec.Command("launchctl", "unload", plistPath)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("launchctl unload: %w (output: %s)", err, strings.TrimSpace(string(out)))
-	}
-	return nil
+// unloadLaunchAgent stops the agent; an error just means it was not loaded.
+func unloadLaunchAgent(uid int) {
+	exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", uid, launchAgentLabel)).Run()
 }
 
 func exeFullPath() (string, error) {
@@ -205,7 +188,3 @@ func exeFullPath() (string, error) {
 	}
 	return filepath.Clean(exe), nil
 }
-
-// EnsureUserTrust is a no-op on macOS: trust lives in the System Keychain,
-// installed once at .pkg time. Only Linux needs per-user, per-startup NSS trust.
-func EnsureUserTrust() {}
